@@ -1,1 +1,71 @@
-
+name: Build Vodka with Walk key
+ 
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Vodka tag to build (walk.patch was made for v0.8.1)"
+        required: true
+        default: "v0.8.1"
+ 
+permissions:
+  contents: read
+ 
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: Keep Unix line endings so the patch applies
+        run: git config --global core.autocrlf false
+ 
+      - name: Get this repo (it holds walk.patch)
+        uses: actions/checkout@v4
+        with:
+          path: self
+          persist-credentials: false
+ 
+      - name: Get the official Vodka source
+        uses: actions/checkout@v4
+        with:
+          repository: skuza-oss/vodka
+          ref: ${{ inputs.ref }}
+          path: src
+          persist-credentials: false
+ 
+      - name: Apply the Walk key patch
+        working-directory: src
+        run: |
+          git apply --check --ignore-whitespace ..\self\walk.patch
+          if ($LASTEXITCODE -ne 0) { throw "walk.patch does not apply to this Vodka version." }
+          git apply --ignore-whitespace ..\self\walk.patch
+          if ($LASTEXITCODE -ne 0) { throw "git apply failed." }
+          git -c user.name=build -c user.email=build@example.invalid commit -a -m "Walk key patch"
+          if ($LASTEXITCODE -ne 0) { throw "commit failed." }
+          git status --short
+ 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+ 
+      - name: Install pnpm
+        run: npm install --global pnpm@11.21.0
+ 
+      - name: Install the Rust version the project pins
+        working-directory: src
+        run: rustup show
+ 
+      - name: Build
+        working-directory: src
+        run: .\scripts\build-release.ps1 -SkipInstaller
+ 
+      - name: Upload the finished build
+        uses: actions/upload-artifact@v4
+        with:
+          name: vodka-walk
+          path: src/dist/*.zip
+          retention-days: 14
+ 
